@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "apps.admin_tools",
     "apps.payments",
     "apps.jobs",
+    "apps.core"
 ]
 
 MIDDLEWARE = [

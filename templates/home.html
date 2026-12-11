@@ -1,2 +1,55 @@
 {% extends "base.html" %}
-{% block content %}<h1>e-cerco</h1>{% endblock %}
+
+{% block title %}e-cerco · Le campus du Groupe CERCO{% endblock %}
+
+{% block content %}
+<div class="mx-auto flex min-h-screen max-w-3xl flex-col px-5">
+
+  <header class="glass mt-4 flex items-center justify-between px-5 py-3">
+    <span class="text-lg font-bold tracking-tight">e-cerco</span>
+    {# À brancher sur la vue de connexion : {% url ... %} #}
+    <a href="#" class="text-sm font-semibold" style="color: var(--accent)">Se connecter</a>
+  </header>
+
+  <main class="flex-1">
+    <section class="py-16 text-center">
+      <h1 class="text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
+        Toute la vie du campus,<br>dans une seule application.
+      </h1>
+      <p class="mx-auto mt-5 max-w-xl text-base" style="color: var(--muted)">
+        Réseau social, messagerie, cours, scolarité et administration du Groupe CERCO.
+        Sur téléphone comme sur ordinateur.
+      </p>
+      <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        {# À brancher sur la vue d'inscription #}
+        <a href="#" class="btn btn-primary w-full sm:w-auto">Créer un compte</a>
+        {# À brancher sur la page /installer #}
+        <a href="#" class="btn btn-ghost w-full sm:w-auto">Installer l'application</a>
+      </div>
+    </section>
+
+    <section class="grid gap-4 pb-16 sm:grid-cols-2" aria-label="Fonctionnalités">
+      <article class="glass p-6">
+        <h2 class="text-lg font-semibold">Réseau social</h2>
+        <p class="mt-2 text-sm" style="color: var(--muted)">Publications, stories, explorer et abonnés pour animer la communauté étudiante.</p>
+      </article>
+      <article class="glass p-6">
+        <h2 class="text-lg font-semibold">Messagerie et appels</h2>
+        <p class="mt-2 text-sm" style="color: var(--muted)">Discussions privées et en groupe, appels audio et vidéo, notifications instantanées.</p>
+      </article>
+      <article class="glass p-6">
+        <h2 class="text-lg font-semibold">Espace académique</h2>
+        <p class="mt-2 text-sm" style="color: var(--muted)">Cours par filière, calendrier, quiz, documents et carte étudiante numérique.</p>
+      </article>
+      <article class="glass p-6">
+        <h2 class="text-lg font-semibold">Vie pratique</h2>
+        <p class="mt-2 text-sm" style="color: var(--muted)">Scolarité et paiement mobile, communiqués officiels, sondages et offres d'emploi.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="py-6 text-center text-xs" style="color: var(--muted)">
+    © Groupe CERCO
+  </footer>
+</div>
+{% endblock %}
