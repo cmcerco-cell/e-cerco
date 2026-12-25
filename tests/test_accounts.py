@@ -199,6 +199,21 @@ class AuthenticationViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_login_is_blocked_after_five_failed_attempts(self):
+        for _ in range(5):
+            self.client.post(reverse("login"), {
+                "username": self.user.username,
+                "password": "WrongPassword123!",
+            })
+
+        response = self.client.post(reverse("login"), {
+            "username": self.user.username,
+            "password": "TestPassword123!",
+        })
+
+        self.assertEqual(response.status_code, 429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_valid_login(self):
         response = self.client.post(reverse("login"), {
             "username": "souly",
