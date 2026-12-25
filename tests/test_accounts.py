@@ -8,6 +8,9 @@ from apps.accounts.models import User
 from apps.accounts.tokens import email_verification_token
 from apps.academics.models import Filiere, Secteur
 
+from django.core import mail
+from django.contrib.auth import get_user_model
+
 
 class UserRegistrationFormTests(TestCase):
 
@@ -211,3 +214,94 @@ class AuthenticationViewTests(TestCase):
         )
 
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+class PasswordResetViewTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="resetuser",
+            email="resetuser@groupecerco.com",
+            password="OldPassword123!",
+            is_active=True,
+        )
+
+    def test_password_reset_form_is_displayed(self):
+        response = self.client.get(reverse("password_reset"))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_password_reset_sends_email(self):
+        response = self.client.post(
+            reverse("password_reset"),
+            {"email": self.user.email},
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("password_reset_done"),
+        )
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].to,
+            [self.user.email],
+        )
+
+    def test_password_reset_email_contains_confirmation_link(self):
+        self.client.post(
+            reverse("password_reset"),
+            {"email": self.user.email},
+        )
+
+        email_body = mail.outbox[0].body
+
+        self.assertIn("/accounts/reset/", email_body)
+        self.assertIn("Réinitialisation", mail.outbox[0].subject)
+
+    def test_password_reset_with_unknown_email_sends_no_email(self):
+        self.client.post(
+            reverse("password_reset"),
+            {"email": "unknown@groupecerco.com"},
+        )
+
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_password_reset_changes_password(self):
+        self.client.post(
+            reverse("password_reset"),
+            {"email": self.user.email},
+        )
+
+        email_body = mail.outbox[0].body
+        reset_link = next(
+            line.strip()
+            for line in email_body.splitlines()
+            if "/accounts/reset/" in line
+        )
+
+        response = self.client.get(reset_link, follow=True)
+
+        self.assertEqual(response.status_code, 200)
+
+        reset_path = response.request["PATH_INFO"]
+
+        response = self.client.post(reset_path, {
+            "new_password1": "NewPassword123!",
+            "new_password2": "NewPassword123!",
+        })
+
+        self.assertRedirects(
+            response,
+            reverse("password_reset_complete"),
+        )
+
+        self.user.refresh_from_db()
+
+        self.assertTrue(
+            self.user.check_password("NewPassword123!")
+        )
+        self.assertFalse(
+            self.user.check_password("OldPassword123!")
+        )
+
