@@ -11,3 +11,4 @@ redis>=5.0
 uvicorn[standard]>=0.30
 pillow>=10.4
 sentry-sdk>=2.0
+django-axes[ipware]>=9.1,<10
