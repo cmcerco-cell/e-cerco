@@ -185,6 +185,20 @@ class AuthenticationViewTests(TestCase):
         self.assertEqual(first_response.status_code, 200)
         self.assertEqual(second_response.status_code, 400)
 
+    def test_inactive_user_cannot_login(self):
+        user = User.objects.create_user(
+            username="inactiveuser",
+            email="inactive@groupecerco.com",
+            password="TestPassword123!",
+            is_active=False,)
+
+        response = self.client.post(reverse("login"), {
+        "username": user.username,
+        "password": "TestPassword123!",})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
     def test_valid_login(self):
         response = self.client.post(reverse("login"), {
             "username": "souly",
