@@ -1,10 +1,11 @@
-
-
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 
 from apps.accounts.forms import UserRegistrationForm
 from apps.accounts.models import User
+from apps.accounts.tokens import email_verification_token
 from apps.academics.models import Filiere, Secteur
 
 
@@ -112,6 +113,74 @@ class AuthenticationViewTests(TestCase):
 
         new_user = User.objects.get(username="newuser")
         self.assertTrue(new_user.check_password("TestPassword123!"))
+        self.assertFalse(new_user.is_active)
+
+    def test_valid_email_verification_activates_user(self):
+        user = User.objects.create_user(
+            username="inactiveuser",
+            email="inactive@groupecerco.com",
+            password="TestPassword123!",
+            is_active=False,
+        )
+
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = email_verification_token.make_token(user)
+
+        response = self.client.get(
+            reverse("verify-email", kwargs={
+                "uidb64": uid,
+                "token": token,
+            })
+        )
+
+        user.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(user.is_active)
+
+    def test_invalid_email_token_does_not_activate_user(self):
+        user = User.objects.create_user(
+            username="inactiveuser",
+            email="inactive@groupecerco.com",
+            password="TestPassword123!",
+            is_active=False,
+        )
+
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+
+        response = self.client.get(
+            reverse("verify-email", kwargs={
+                "uidb64": uid,
+                "token": "invalid-token",
+            })
+        )
+
+        user.refresh_from_db()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(user.is_active)
+
+    def test_email_verification_token_cannot_be_reused(self):
+        user = User.objects.create_user(
+            username="inactiveuser",
+            email="inactive@groupecerco.com",
+            password="TestPassword123!",
+            is_active=False,
+        )
+
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = email_verification_token.make_token(user)
+
+        url = reverse("verify-email", kwargs={
+            "uidb64": uid,
+            "token": token,
+        })
+
+        first_response = self.client.get(url)
+        second_response = self.client.get(url)
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 400)
 
     def test_valid_login(self):
         response = self.client.post(reverse("login"), {
