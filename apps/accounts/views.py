@@ -6,6 +6,8 @@ from django.shortcuts import render, redirect
 from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+from django.contrib.auth.decorators import login_required
+from .forms import UserRegistrationForm, UserProfileForm
 
 from .forms import UserRegistrationForm
 from .tokens import email_verification_token
@@ -76,3 +78,32 @@ def verify_email(request, uidb64, token):
 
     return HttpResponse("Lien invalide ou expiré.", status=400)
 
+
+@login_required
+def edit_profile(request):
+    if request.method == "POST":
+        form = UserProfileForm(
+            request.POST,
+            request.FILES,
+            instance=request.user,
+        )
+
+        if form.is_valid():
+            old_picture_name = request.user.profile_picture.name
+
+            user = form.save()
+            new_picture_name = user.profile_picture.name
+
+            if old_picture_name and old_picture_name != new_picture_name:
+                user.profile_picture.storage.delete(old_picture_name)
+
+            return redirect("edit-profile")
+
+    else:
+        form = UserProfileForm(instance=request.user)
+
+    return render(
+        request,
+        "accounts/profile_edit.html",
+        {"form": form},
+    )
