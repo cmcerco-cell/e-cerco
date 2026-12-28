@@ -13,6 +13,11 @@ class User(AbstractUser):
     phone = models.CharField(max_length=20, null=True, blank=True, unique=True)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.ETUDIANT)
     is_private = models.BooleanField(default=False)
+    profile_picture = models.ImageField(
+    upload_to="profile_pictures/",
+    null=True,
+    blank=True,
+    )
 
     filiere = models.ForeignKey(
         "academics.Filiere",
