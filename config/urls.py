@@ -15,4 +15,5 @@ urlpatterns = [
     path("health/", health, name="health"),
     path("accounts/", include("apps.accounts.urls")),
     path("accounts/", include("django.contrib.auth.urls")),
+    path("social/", include("apps.social.urls")),
 ]
