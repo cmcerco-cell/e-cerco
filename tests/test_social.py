@@ -23,8 +23,8 @@ from apps.social.services import create_publication
 import tempfile
 from django.test import override_settings
 from django.urls import reverse
-
-
+from django.db import IntegrityError
+from apps.social.models import PublicationLike
 
 User = get_user_model()
 
@@ -591,3 +591,68 @@ class FeedViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["publications"].number, 2)
         self.assertEqual(len(response.context["publications"]), 5)
+
+
+
+class PublicationLikeModelTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="likeuser",
+            email="likeuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+        self.other_user = User.objects.create_user(
+            username="otherlikeuser",
+            email="otherlikeuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication à aimer",
+        )
+
+    def test_user_can_like_publication(self):
+        like = PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        self.assertEqual(like.user, self.other_user)
+        self.assertEqual(like.publication, self.publication)
+
+    def test_user_cannot_like_same_publication_twice(self):
+        PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        with self.assertRaises(IntegrityError):
+            PublicationLike.objects.create(
+                user=self.other_user,
+                publication=self.publication,
+            )
+
+    def test_like_is_deleted_when_publication_is_deleted(self):
+        like = PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        self.publication.delete()
+
+        self.assertFalse(
+            PublicationLike.objects.filter(pk=like.pk).exists()
+        )
+
+    def test_like_is_deleted_when_user_is_deleted(self):
+        like = PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        self.other_user.delete()
+
+        self.assertFalse(
+            PublicationLike.objects.filter(pk=like.pk).exists()
+        )
