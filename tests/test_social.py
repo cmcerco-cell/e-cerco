@@ -27,6 +27,11 @@ from django.db import IntegrityError
 from apps.social.models import PublicationLike
 from apps.social.services import like_publication, unlike_publication
 
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+
+from apps.social.models import Publication, PublicationLike
+
 User = get_user_model()
 
 
@@ -727,3 +732,126 @@ class PublicationLikeServiceTests(TestCase):
 
         self.assertFalse(deleted)
         self.assertEqual(PublicationLike.objects.count(), 0)
+
+
+
+User = get_user_model()
+
+
+class PublicationLikeViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="likeviewuser",
+            email="likeviewuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication pour tester les Likes",
+        )
+
+        self.like_url = reverse(
+            "social:like_publication",
+            kwargs={"publication_id": self.publication.pk},
+        )
+
+        self.unlike_url = reverse(
+            "social:unlike_publication",
+            kwargs={"publication_id": self.publication.pk},
+        )
+
+    def test_authenticated_user_can_like_publication(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(self.like_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("social:feed"))
+        self.assertTrue(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_authenticated_user_can_unlike_publication(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(self.unlike_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("social:feed"))
+        self.assertFalse(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_anonymous_user_cannot_like_publication(self):
+        response = self.client.post(self.like_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("next=", response.url)
+        self.assertFalse(PublicationLike.objects.exists())
+
+    def test_anonymous_user_cannot_unlike_publication(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+
+        response = self.client.post(self.unlike_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("next=", response.url)
+        self.assertTrue(PublicationLike.objects.exists())
+
+    def test_get_request_cannot_like_publication(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.like_url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(PublicationLike.objects.exists())
+
+    def test_get_request_cannot_unlike_publication(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.unlike_url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(PublicationLike.objects.exists())
+
+    def test_like_returns_404_for_nonexistent_publication(self):
+        self.client.force_login(self.user)
+
+        url = reverse(
+            "social:like_publication",
+            kwargs={"publication_id": 999999},
+        )
+
+        response = self.client.post(url)
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_unlike_returns_404_for_nonexistent_publication(self):
+        self.client.force_login(self.user)
+
+        url = reverse(
+            "social:unlike_publication",
+            kwargs={"publication_id": 999999},
+        )
+
+        response = self.client.post(url)
+
+        self.assertEqual(response.status_code, 404)
