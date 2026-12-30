@@ -77,3 +77,27 @@ class PublicationMedia(models.Model):
 
     def __str__(self):
         return f"Media pour {self.publication}"
+
+
+class PublicationLike(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="publication_likes",
+    )
+    publication = models.ForeignKey(
+        Publication,
+        on_delete=models.CASCADE,
+        related_name="likes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "publication"],
+                name="unique_user_publication_like",
+            )
+        ]
+    def __str__(self):
+        return f"{self.user} aime {self.publication}"

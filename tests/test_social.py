@@ -23,8 +23,18 @@ from apps.social.services import create_publication
 import tempfile
 from django.test import override_settings
 from django.urls import reverse
+from django.db import IntegrityError
+from apps.social.models import PublicationLike
+from apps.social.services import like_publication, unlike_publication
 
+from django.contrib.auth import get_user_model
+from django.urls import reverse
 
+from apps.social.models import Publication, PublicationLike
+
+from django.test import RequestFactory
+from unittest.mock import patch
+from apps.social.views import feed
 
 User = get_user_model()
 
@@ -591,3 +601,343 @@ class FeedViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["publications"].number, 2)
         self.assertEqual(len(response.context["publications"]), 5)
+
+
+
+class PublicationLikeModelTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="likeuser",
+            email="likeuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+        self.other_user = User.objects.create_user(
+            username="otherlikeuser",
+            email="otherlikeuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication à aimer",
+        )
+
+    def test_user_can_like_publication(self):
+        like = PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        self.assertEqual(like.user, self.other_user)
+        self.assertEqual(like.publication, self.publication)
+
+    def test_user_cannot_like_same_publication_twice(self):
+        PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        with self.assertRaises(IntegrityError):
+            PublicationLike.objects.create(
+                user=self.other_user,
+                publication=self.publication,
+            )
+
+    def test_like_is_deleted_when_publication_is_deleted(self):
+        like = PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        self.publication.delete()
+
+        self.assertFalse(
+            PublicationLike.objects.filter(pk=like.pk).exists()
+        )
+
+    def test_like_is_deleted_when_user_is_deleted(self):
+        like = PublicationLike.objects.create(
+            user=self.other_user,
+            publication=self.publication,
+        )
+
+        self.other_user.delete()
+
+        self.assertFalse(
+            PublicationLike.objects.filter(pk=like.pk).exists()
+        )
+
+
+
+class PublicationLikeServiceTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="serviceuser",
+            email="serviceuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication de test",
+        )
+
+    def test_user_can_like_publication(self):
+        like, created = like_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertTrue(created)
+        self.assertEqual(like.user, self.user)
+        self.assertEqual(like.publication, self.publication)
+        self.assertTrue(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_liking_twice_does_not_create_duplicate(self):
+        first_like, first_created = like_publication(
+            self.user,
+            self.publication,
+        )
+        second_like, second_created = like_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertTrue(first_created)
+        self.assertFalse(second_created)
+        self.assertEqual(first_like.pk, second_like.pk)
+        self.assertEqual(PublicationLike.objects.count(), 1)
+
+    def test_user_can_unlike_publication(self):
+        like_publication(self.user, self.publication)
+
+        deleted = unlike_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertTrue(deleted)
+        self.assertFalse(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_unliking_without_existing_like_returns_false(self):
+        deleted = unlike_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertFalse(deleted)
+        self.assertEqual(PublicationLike.objects.count(), 0)
+
+
+
+User = get_user_model()
+
+
+class PublicationLikeViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="likeviewuser",
+            email="likeviewuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication pour tester les Likes",
+        )
+
+        self.like_url = reverse(
+            "social:like_publication",
+            kwargs={"publication_id": self.publication.pk},
+        )
+
+        self.unlike_url = reverse(
+            "social:unlike_publication",
+            kwargs={"publication_id": self.publication.pk},
+        )
+
+    def test_authenticated_user_can_like_publication(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(self.like_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("social:feed"))
+        self.assertTrue(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_authenticated_user_can_unlike_publication(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(self.unlike_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("social:feed"))
+        self.assertFalse(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_anonymous_user_cannot_like_publication(self):
+        response = self.client.post(self.like_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("next=", response.url)
+        self.assertFalse(PublicationLike.objects.exists())
+
+    def test_anonymous_user_cannot_unlike_publication(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+
+        response = self.client.post(self.unlike_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("next=", response.url)
+        self.assertTrue(PublicationLike.objects.exists())
+
+    def test_get_request_cannot_like_publication(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.like_url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertFalse(PublicationLike.objects.exists())
+
+    def test_get_request_cannot_unlike_publication(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.unlike_url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(PublicationLike.objects.exists())
+
+    def test_like_returns_404_for_nonexistent_publication(self):
+        self.client.force_login(self.user)
+
+        url = reverse(
+            "social:like_publication",
+            kwargs={"publication_id": 999999},
+        )
+
+        response = self.client.post(url)
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_unlike_returns_404_for_nonexistent_publication(self):
+        self.client.force_login(self.user)
+
+        url = reverse(
+            "social:unlike_publication",
+            kwargs={"publication_id": 999999},
+        )
+
+        response = self.client.post(url)
+
+        self.assertEqual(response.status_code, 404)
+
+
+class PublicationFeedAnnotationTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="feeduser",
+            email="feeduser@groupecerco.com",
+            password="testpassword123",
+        )
+
+        self.other_user = User.objects.create_user(
+            username="otheruser",
+            email="otheruser@groupecerco.com",
+            password="testpassword123",
+        )
+
+        self.publication = Publication.objects.create(
+            author=self.other_user,
+            content="Publication de test",
+        )
+    def test_feed_displays_correct_likes_count(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+
+        third_user = User.objects.create_user(
+            username="thirduser",
+            email="thirduser@groupecerco.com",
+            password="testpassword123",
+        )
+
+        PublicationLike.objects.create(
+            user=third_user,
+            publication=self.publication,
+        )
+
+        request = RequestFactory().get("/social/")
+        request.user = self.user
+
+        with patch("apps.social.views.render") as mocked_render:
+            feed(request)
+
+        publications = mocked_render.call_args.args[2]["publications"]
+        publication = publications[0]
+
+        self.assertEqual(publication.likes_count, 2)
+
+
+    def test_feed_identifies_publications_liked_by_current_user(self):
+        liked_publication = self.publication
+
+        other_publication = Publication.objects.create(
+            author=self.other_user,
+            content="Autre publication",
+        )
+
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=liked_publication,
+        )
+
+        request = RequestFactory().get("/social/")
+        request.user = self.user
+
+        with patch("apps.social.views.render") as mocked_render:
+            feed(request)
+
+        publications = mocked_render.call_args.args[2]["publications"]
+
+        publications_by_id = {
+            publication.id: publication
+            for publication in publications
+        }
+
+        self.assertTrue(
+            publications_by_id[liked_publication.id].is_liked
+        )
+        self.assertFalse(
+            publications_by_id[other_publication.id].is_liked
+        )

@@ -2,8 +2,9 @@ from pathlib import Path
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.utils import IntegrityError
 
-from apps.social.models import Publication, PublicationMedia, MediaType
+from apps.social.models import Publication, PublicationMedia, MediaType , PublicationLike
 
 logger = logging.getLogger(__name__)
 @transaction.atomic
@@ -70,3 +71,27 @@ def create_publication(author, content="", media_files=None):
             )
 
         raise
+
+
+def like_publication(user, publication):
+    try:
+        with transaction.atomic():
+            like, created = PublicationLike.objects.get_or_create(
+                user=user,
+                publication=publication,
+            )
+    except IntegrityError:
+        raise ValidationError(
+            "Vous avez déjà aimé cette publication."
+        )
+
+    return like, created
+
+
+def unlike_publication(user, publication):
+    deleted_count, _ = PublicationLike.objects.filter(
+        user=user,
+        publication=publication,
+    ).delete()
+
+    return deleted_count > 0
