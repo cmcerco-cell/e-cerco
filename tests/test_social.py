@@ -32,6 +32,10 @@ from django.urls import reverse
 
 from apps.social.models import Publication, PublicationLike
 
+from django.test import RequestFactory
+from unittest.mock import patch
+from apps.social.views import feed
+
 User = get_user_model()
 
 
@@ -855,3 +859,85 @@ class PublicationLikeViewTests(TestCase):
         response = self.client.post(url)
 
         self.assertEqual(response.status_code, 404)
+
+
+class PublicationFeedAnnotationTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="feeduser",
+            email="feeduser@groupecerco.com",
+            password="testpassword123",
+        )
+
+        self.other_user = User.objects.create_user(
+            username="otheruser",
+            email="otheruser@groupecerco.com",
+            password="testpassword123",
+        )
+
+        self.publication = Publication.objects.create(
+            author=self.other_user,
+            content="Publication de test",
+        )
+    def test_feed_displays_correct_likes_count(self):
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=self.publication,
+        )
+
+        third_user = User.objects.create_user(
+            username="thirduser",
+            email="thirduser@groupecerco.com",
+            password="testpassword123",
+        )
+
+        PublicationLike.objects.create(
+            user=third_user,
+            publication=self.publication,
+        )
+
+        request = RequestFactory().get("/social/")
+        request.user = self.user
+
+        with patch("apps.social.views.render") as mocked_render:
+            feed(request)
+
+        publications = mocked_render.call_args.args[2]["publications"]
+        publication = publications[0]
+
+        self.assertEqual(publication.likes_count, 2)
+
+
+    def test_feed_identifies_publications_liked_by_current_user(self):
+        liked_publication = self.publication
+
+        other_publication = Publication.objects.create(
+            author=self.other_user,
+            content="Autre publication",
+        )
+
+        PublicationLike.objects.create(
+            user=self.user,
+            publication=liked_publication,
+        )
+
+        request = RequestFactory().get("/social/")
+        request.user = self.user
+
+        with patch("apps.social.views.render") as mocked_render:
+            feed(request)
+
+        publications = mocked_render.call_args.args[2]["publications"]
+
+        publications_by_id = {
+            publication.id: publication
+            for publication in publications
+        }
+
+        self.assertTrue(
+            publications_by_id[liked_publication.id].is_liked
+        )
+        self.assertFalse(
+            publications_by_id[other_publication.id].is_liked
+        )
