@@ -1,0 +1,593 @@
+import os
+import tempfile
+
+from django.test import override_settings
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+
+from apps.social.models import Publication
+from apps.social.models import Publication, PublicationMedia, MediaType
+
+from io import BytesIO
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.exceptions import ValidationError
+from apps.social.validators import validate_image
+
+from apps.social.models import PublicationMedia, MediaType
+from apps.social.services import create_publication
+
+from apps.social.models import PublicationMedia, MediaType
+from apps.social.services import create_publication
+
+import tempfile
+from django.test import override_settings
+from django.urls import reverse
+
+
+
+User = get_user_model()
+
+
+class PublicationModelTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="socialuser",
+            password="TestPassword123!",
+        )
+
+    def test_create_publication(self):
+        publication = Publication.objects.create(
+            author=self.user,
+            content="Ma première publication",
+        )
+
+        self.assertEqual(publication.author, self.user)
+        self.assertEqual(publication.content, "Ma première publication")
+
+    def test_create_publication_without_content(self):
+        publication = Publication.objects.create(
+            author=self.user,
+        )
+
+        self.assertEqual(publication.content, "")
+
+    def test_publication_dates_are_set_automatically(self):
+        publication = Publication.objects.create(
+            author=self.user,
+            content="Test des dates",
+        )
+
+        self.assertIsNotNone(publication.created_at)
+        self.assertIsNotNone(publication.updated_at)
+
+    def test_publications_are_deleted_when_author_is_deleted(self):
+        publication = Publication.objects.create(
+            author=self.user,
+            content="Publication à supprimer",
+        )
+
+        self.user.delete()
+
+        self.assertFalse(
+            Publication.objects.filter(pk=publication.pk).exists()
+        )
+
+
+
+class PublicationMediaModelTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="mediauser",
+            password="TestPassword123!",
+        )
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication avec média",
+        )
+
+    def test_create_image_media(self):
+        media = PublicationMedia.objects.create(
+            publication=self.publication,
+            file="publication_media/photo.jpg",
+            media_type=MediaType.IMAGE,
+        )
+
+        self.assertEqual(media.publication, self.publication)
+        self.assertEqual(media.media_type, MediaType.IMAGE)
+
+    def test_create_video_media(self):
+        media = PublicationMedia.objects.create(
+            publication=self.publication,
+            file="publication_media/video.mp4",
+            media_type=MediaType.VIDEO,
+        )
+
+        self.assertEqual(media.media_type, MediaType.VIDEO)
+
+    def test_media_position_defaults_to_zero(self):
+        media = PublicationMedia.objects.create(
+            publication=self.publication,
+            file="publication_media/photo.jpg",
+            media_type=MediaType.IMAGE,
+        )
+
+        self.assertEqual(media.position, 0)
+
+    def test_media_is_deleted_when_publication_is_deleted(self):
+        media = PublicationMedia.objects.create(
+            publication=self.publication,
+            file="publication_media/photo.jpg",
+            media_type=MediaType.IMAGE,
+        )
+
+        self.publication.delete()
+
+        self.assertFalse(
+            PublicationMedia.objects.filter(pk=media.pk).exists()
+        )
+
+
+class ImageValidatorTests(TestCase):
+
+    def create_image(self, image_format):
+        image = Image.new("RGB", (100, 100))
+        buffer = BytesIO()
+        image.save(buffer, format=image_format)
+        buffer.seek(0)
+
+        return SimpleUploadedFile(
+            name=f"test.{image_format.lower()}",
+            content=buffer.read(),
+            content_type=f"image/{image_format.lower()}",
+        )
+
+    def test_valid_jpeg_image(self):
+        image = self.create_image("JPEG")
+        validate_image(image)
+
+    def test_valid_png_image(self):
+        image = self.create_image("PNG")
+        validate_image(image)
+
+    def test_text_file_is_rejected(self):
+        file = SimpleUploadedFile(
+            "fake.jpg",
+            b"Ce n'est pas une image",
+            content_type="image/jpeg",
+        )
+
+        with self.assertRaises(ValidationError):
+            validate_image(file)
+
+    def test_unsupported_image_format_is_rejected(self):
+        image = self.create_image("GIF")
+
+        with self.assertRaises(ValidationError):
+            validate_image(image)
+
+
+    def test_valid_webp_image(self):
+        image = self.create_image("WEBP")
+        validate_image(image)
+
+
+    def test_file_cursor_is_reset_after_validation(self):
+        image = self.create_image("JPEG")
+
+        image.read(5)
+        validate_image(image)
+
+        self.assertEqual(image.tell(), 0)
+
+
+    def test_file_cursor_is_reset_after_validation_error(self):
+        file = SimpleUploadedFile(
+            "fake.jpg",
+            b"Ce n'est pas une image",
+            content_type="image/jpeg",
+        )
+
+        with self.assertRaises(ValidationError):
+            validate_image(file)
+
+        self.assertEqual(file.tell(), 0)
+
+class PublicationMediaValidationTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="validationuser",
+            password="TestPassword123!",
+        )
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Test validation",
+        )
+
+    def create_image(self, image_format):
+        image = Image.new("RGB", (100, 100))
+        buffer = BytesIO()
+        image.save(buffer, format=image_format)
+        buffer.seek(0)
+
+        return SimpleUploadedFile(
+            name=f"test.{image_format.lower()}",
+            content=buffer.read(),
+            content_type=f"image/{image_format.lower()}",
+        )
+
+    def test_valid_image_is_accepted(self):
+        media = PublicationMedia(
+            publication=self.publication,
+            file=self.create_image("JPEG"),
+            media_type=MediaType.IMAGE,
+        )
+
+        media.full_clean()
+
+    def test_invalid_image_is_rejected(self):
+        file = SimpleUploadedFile(
+            "fake.jpg",
+            b"Not an image",
+            content_type="image/jpeg",
+        )
+
+        media = PublicationMedia(
+            publication=self.publication,
+            file=file,
+            media_type=MediaType.IMAGE,
+        )
+
+        with self.assertRaises(ValidationError):
+            media.full_clean()
+
+    def test_video_declared_as_image_is_rejected(self):
+        file = SimpleUploadedFile(
+            "video.mp4",
+            b"fake video",
+            content_type="video/mp4",
+        )
+
+        media = PublicationMedia(
+            publication=self.publication,
+            file=file,
+            media_type=MediaType.IMAGE,
+        )
+
+        with self.assertRaises(ValidationError):
+            media.full_clean()
+
+
+    def test_image_declared_as_video_is_rejected(self):
+        media = PublicationMedia(
+            publication=self.publication,
+            file=self.create_image("JPEG"),
+            media_type=MediaType.VIDEO,
+        )
+
+        with self.assertRaises(ValidationError):
+            media.full_clean()
+
+
+    def test_video_declared_as_image_is_rejected(self):
+        file = SimpleUploadedFile(
+            "video.mp4",
+            b"fake video",
+            content_type="video/mp4",
+    )
+
+        media = PublicationMedia(
+            publication=self.publication,
+            file=file,
+            media_type=MediaType.IMAGE,
+    )
+
+        with self.assertRaises(ValidationError):
+            media.full_clean()
+
+
+class PublicationServiceTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="serviceuser",
+            password="TestPassword123!",
+        )
+
+    def test_empty_publication_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            create_publication(
+                author=self.user,
+                content="",
+                media_files=[],
+            )
+
+    def test_publication_with_text_only_is_accepted(self):
+        publication = create_publication(
+            author=self.user,
+            content="Ma publication",
+        )
+
+        self.assertEqual(publication.content, "Ma publication")
+        self.assertEqual(publication.author, self.user)
+        self.assertEqual(publication.media.count(), 0)
+
+    def test_publication_with_media_only_is_accepted(self):
+        image = self.create_image("JPEG")
+
+        publication = create_publication(
+            author=self.user,
+            media_files=[image],
+        )
+
+        self.assertEqual(publication.content, "")
+        self.assertEqual(publication.media.count(), 1)
+        self.assertEqual(
+            publication.media.first().media_type,
+            MediaType.IMAGE,
+        )
+
+
+    def create_image(self, image_format):
+        image = Image.new("RGB", (100, 100))
+        buffer = BytesIO()
+        image.save(buffer, format=image_format)
+        buffer.seek(0)
+
+        return SimpleUploadedFile(
+            name=f"test.{image_format.lower()}",
+            content=buffer.read(),
+            content_type=f"image/{image_format.lower()}",
+        )
+
+
+    def test_media_positions_follow_upload_order(self):
+        images = [
+            self.create_image("JPEG"),
+            self.create_image("PNG"),
+            self.create_image("WEBP"),
+        ]
+
+        publication = create_publication(
+            author=self.user,
+            content="Trois images",
+            media_files=images,
+        )
+
+        positions = list(
+            publication.media.order_by("position").values_list(
+                "position", flat=True
+            )
+        )
+
+        self.assertEqual(positions, [0, 1, 2])
+
+    def test_invalid_media_rolls_back_publication_creation(self):
+        invalid_file = SimpleUploadedFile(
+            "fake.jpg",
+            b"Not an image",
+            content_type="image/jpeg",
+        )
+
+        initial_count = Publication.objects.count()
+
+        with self.assertRaises(ValidationError):
+            create_publication(
+            author=self.user,
+            content="Publication avec média invalide",
+            media_files=[invalid_file],
+        )
+
+        self.assertEqual(Publication.objects.count(), initial_count)
+        self.assertEqual(PublicationMedia.objects.count(), 0)
+
+    def test_uploaded_files_are_deleted_when_transaction_fails(self):
+        valid_image = self.create_image("JPEG")
+
+        invalid_image = SimpleUploadedFile(
+            "fake.jpg",
+            b"Not an image",
+            content_type="image/jpeg",
+        )
+
+        with self.assertRaises(ValidationError):
+            create_publication(
+                author=self.user,
+                content="Test rollback fichiers",
+                media_files=[valid_image, invalid_image],
+            )
+
+        self.assertFalse(
+            PublicationMedia.objects.filter(
+                publication__author=self.user,
+                publication__content="Test rollback fichiers",
+            ).exists()
+        )
+
+    @override_settings(MEDIA_ROOT=None)
+    def test_uploaded_file_is_deleted_when_transaction_fails(self):
+        with tempfile.TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                valid_image = self.create_image("JPEG")
+
+                invalid_image = SimpleUploadedFile(
+                    "fake.jpg",
+                    b"Not an image",
+                    content_type="image/jpeg",
+                )
+
+                with self.assertRaises(ValidationError):
+                    create_publication(
+                        author=self.user,
+                        content="Test rollback fichiers",
+                        media_files=[valid_image, invalid_image],
+                    )
+
+                uploaded_files = []
+
+                for root, _, files in os.walk(media_root):
+                    for filename in files:
+                        uploaded_files.append(
+                            os.path.join(root, filename)
+                        )
+
+                self.assertEqual(uploaded_files, [])
+
+    def test_uploaded_file_is_kept_when_publication_succeeds(self):
+        with tempfile.TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                image = self.create_image("JPEG")
+
+                publication = create_publication(
+                    author=self.user,
+                    content="Publication valide",
+                    media_files=[image],
+                )
+
+                media = publication.media.get()
+
+                self.assertTrue(media.file.storage.exists(media.file.name))
+
+
+class FeedViewTests(TestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="feeduser",
+            password="TestPassword123!",
+        )
+        self.client.force_login(self.user)
+
+    def test_feed_displays_publications_in_reverse_chronological_order(self):
+        older = Publication.objects.create(
+            author=self.user,
+            content="Ancienne publication",
+        )
+        newer = Publication.objects.create(
+            author=self.user,
+            content="Publication récente",
+        )
+
+        response = self.client.get(reverse("social:feed"))
+
+        self.assertEqual(response.status_code, 200)
+
+        publications = list(response.context["publications"])
+
+        self.assertEqual(
+            [publication.pk for publication in publications],
+            [newer.pk, older.pk],
+        )
+
+
+    def test_feed_displays_publication_with_its_media(self):
+        publication = Publication.objects.create(
+            author=self.user,
+            content="Publication avec média",
+        )
+
+        media = PublicationMedia.objects.create(
+            publication=publication,
+            file=SimpleUploadedFile(
+                "video.mp4",
+                b"fake video content",
+                content_type="video/mp4",
+            ),
+            media_type=MediaType.VIDEO,
+        )
+
+        response = self.client.get(reverse("social:feed"))
+
+        self.assertEqual(response.status_code, 200)
+
+        publications = list(response.context["publications"])
+
+        self.assertEqual(len(publications), 1)
+        self.assertEqual(publications[0], publication)
+
+        self.assertEqual(
+            list(publications[0].media.all()),
+            [media],
+        )
+
+    def test_anonymous_user_is_redirected_to_login(self):
+        self.client.logout()
+        response = self.client.get(reverse("social:feed"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(
+            response,
+            f"{reverse('login')}?next={reverse('social:feed')}",
+     )
+
+    def test_feed_displays_maximum_20_publications_per_page(self):
+        Publication.objects.bulk_create([
+            Publication(
+                author=self.user,
+                content=f"Publication {i}",
+            )
+            for i in range(25)
+        ])
+
+        response = self.client.get(reverse("social:feed"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["publications"]), 20)
+        self.assertTrue(response.context["publications"].has_next())
+
+    def test_feed_can_navigate_to_second_page(self):
+        Publication.objects.bulk_create([
+            Publication(
+                author=self.user,
+                content=f"Publication {i}",
+            )   
+            for i in range(25)
+        ])
+
+        response = self.client.get(
+            reverse("social:feed"),
+            {"page": 2},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["publications"]), 5)
+        self.assertFalse(response.context["publications"].has_next())
+
+    def test_feed_returns_first_page_for_invalid_page_number(self):
+        Publication.objects.bulk_create([
+            Publication(
+                author=self.user,
+                content=f"Publication {i}",
+            )
+            for i in range(25)
+        ])
+
+        response = self.client.get(
+            reverse("social:feed"),
+            {"page": "abc"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["publications"].number, 1)
+        self.assertEqual(len(response.context["publications"]), 20)
+
+    def test_feed_returns_last_page_for_out_of_range_page_number(self):
+        Publication.objects.bulk_create([
+            Publication(
+                author=self.user,
+                content=f"Publication {i}",
+            )
+            for i in range(25)
+        ])
+
+        response = self.client.get(
+            reverse("social:feed"),
+            {"page": 999},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["publications"].number, 2)
+        self.assertEqual(len(response.context["publications"]), 5)
