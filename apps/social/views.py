@@ -2,6 +2,8 @@ from django.shortcuts import render
 from apps.social.models import Publication
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Count, Exists, OuterRef
+from apps.social.models import PublicationLike
 
 from django.shortcuts import get_object_or_404, redirect
 from django.views.decorators.http import require_POST
@@ -15,7 +17,23 @@ from apps.social.services import (
 
 @login_required
 def feed(request):
-    publications = Publication.objects.order_by("-created_at").select_related("author").prefetch_related("media") 
+    publications = (
+    Publication.objects
+    .order_by("-created_at")
+    .select_related("author")
+    .prefetch_related("media")
+    .annotate(
+        likes_count=Count("likes")
+    )
+    .annotate(
+        is_liked=Exists(
+            PublicationLike.objects.filter(
+                publication=OuterRef("pk"),
+                user=request.user,
+            )
+        )
+    )
+)
     paginator = Paginator(publications, 20 )   
     requested_page = request.GET.get("page")
     publications = paginator.get_page(requested_page)
