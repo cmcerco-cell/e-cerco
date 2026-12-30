@@ -25,6 +25,7 @@ from django.test import override_settings
 from django.urls import reverse
 from django.db import IntegrityError
 from apps.social.models import PublicationLike
+from apps.social.services import like_publication, unlike_publication
 
 User = get_user_model()
 
@@ -656,3 +657,73 @@ class PublicationLikeModelTests(TestCase):
         self.assertFalse(
             PublicationLike.objects.filter(pk=like.pk).exists()
         )
+
+
+
+class PublicationLikeServiceTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="serviceuser",
+            email="serviceuser@groupecerco.com",
+            password="TestPassword123!",
+        )
+        self.publication = Publication.objects.create(
+            author=self.user,
+            content="Publication de test",
+        )
+
+    def test_user_can_like_publication(self):
+        like, created = like_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertTrue(created)
+        self.assertEqual(like.user, self.user)
+        self.assertEqual(like.publication, self.publication)
+        self.assertTrue(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_liking_twice_does_not_create_duplicate(self):
+        first_like, first_created = like_publication(
+            self.user,
+            self.publication,
+        )
+        second_like, second_created = like_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertTrue(first_created)
+        self.assertFalse(second_created)
+        self.assertEqual(first_like.pk, second_like.pk)
+        self.assertEqual(PublicationLike.objects.count(), 1)
+
+    def test_user_can_unlike_publication(self):
+        like_publication(self.user, self.publication)
+
+        deleted = unlike_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertTrue(deleted)
+        self.assertFalse(
+            PublicationLike.objects.filter(
+                user=self.user,
+                publication=self.publication,
+            ).exists()
+        )
+
+    def test_unliking_without_existing_like_returns_false(self):
+        deleted = unlike_publication(
+            self.user,
+            self.publication,
+        )
+
+        self.assertFalse(deleted)
+        self.assertEqual(PublicationLike.objects.count(), 0)
